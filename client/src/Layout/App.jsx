@@ -16,6 +16,7 @@ import Friends from '../Pages/Friends.jsx'
 import Biometric from '../Pages/Biometric.jsx'
 import Notifications from '../Pages/Notifications.jsx'
 import Points from '../Pages/Points.jsx'
+import ApiExplorer from '../Pages/ApiExplorer.jsx'
 import { getCurrentUser, logoutUser } from '../api/auth.js'
 
 function PrivateRoute({ children, isAuthenticated }) {
@@ -189,6 +190,16 @@ function App() {
 				<Route path="/share" element={
 						<PrivateRoute isAuthenticated={isAuthenticated}>
 							<ShareManage />
+						</PrivateRoute>
+					} />
+				<Route path="/tester" element={
+						<PrivateRoute isAuthenticated={isAuthenticated}>
+							<ApiExplorer />
+						</PrivateRoute>
+					} />
+				<Route path="/explorer" element={
+						<PrivateRoute isAuthenticated={isAuthenticated}>
+							<ApiExplorer />
 						</PrivateRoute>
 					} />
 				<Route

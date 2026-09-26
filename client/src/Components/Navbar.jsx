@@ -37,6 +37,7 @@ function Navbar({ onLogout, isAdmin }) {
     { path: '/biometric', label: 'Biometrics' },
     { path: '/friends', label: 'Friends' },
     { path: '/share', label: 'Share' },
+    { path: '/tester', label: 'API Tester' },
     ...(isAdmin ? [{ path: '/admin/users', label: 'Users' }] : []),
   ];
 

@@ -2333,6 +2333,243 @@ func (h *Handler) SubmitFriendsOTP(c *gin.Context) {
 	})
 }
 
+// ─── API Test Runner (Mini Postman) ──────────────────────────────────────────
+
+type ApiTestRunnerRequest struct {
+	Method        string            `json:"method"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers"`
+	Body          string            `json:"body"`
+	AutoAuth      bool              `json:"auto_auth"`
+	CustomCookies map[string]string `json:"custom_cookies"`
+}
+
+type ApiTestRunnerRequestInfo struct {
+	URL     string            `json:"url"`
+	Method  string            `json:"method"`
+	Headers map[string]string `json:"headers"`
+	Cookies map[string]string `json:"cookies"`
+}
+
+type ApiTestRunnerResponse struct {
+	Status      int                      `json:"status"`
+	StatusText  string                   `json:"status_text"`
+	TimeMs      int64                    `json:"time_ms"`
+	SizeBytes   int64                    `json:"size_bytes"`
+	Headers     map[string]string        `json:"headers"`
+	Body        string                   `json:"body"`
+	JSON        interface{}              `json:"json,omitempty"`
+	IsJSON      bool                     `json:"is_json"`
+	RequestInfo ApiTestRunnerRequestInfo `json:"request_info"`
+	Error       string                   `json:"error,omitempty"`
+}
+
+// GET /api/tester/auth-info
+// Returns current session credentials metadata for the API tester
+func (h *Handler) GetTesterSessionAuth(c *gin.Context) {
+	deviceID := c.GetString("device_id")
+	psCookie := c.GetString("ps_cookie")
+
+	maskedCookie := ""
+	if len(psCookie) > 8 {
+		maskedCookie = psCookie[:4] + strings.Repeat("•", len(psCookie)-8) + psCookie[len(psCookie)-4:]
+	} else if psCookie != "" {
+		maskedCookie = "••••••••"
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"device_id":        deviceID,
+		"ps_cookie_masked": maskedCookie,
+		"has_ps_cookie":    psCookie != "",
+		"base_url":         psBaseURLValue,
+		"default_headers": map[string]string{
+			"User-Agent":      "ps_student/1 CFNetwork/3860.200.71 Darwin/25.1.0",
+			"Accept":          "application/json, text/plain, */*",
+			"Accept-Language": "en-IN,en;q=0.9",
+			"Priority":        "u=3, i",
+			"Accept-Encoding": "identity",
+		},
+	})
+}
+
+// POST /api/tester/run
+// Executes an upstream HTTP request to PS app endpoints (or custom URLs) with automatic session auth injection
+func (h *Handler) RunApiTester(c *gin.Context) {
+	var req ApiTestRunnerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request payload: " + err.Error()})
+		return
+	}
+
+	rawURL := strings.TrimSpace(req.URL)
+	if rawURL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "url is required"})
+		return
+	}
+
+	// Normalize target URL
+	targetURL := rawURL
+	if strings.HasPrefix(rawURL, "http://") || strings.HasPrefix(rawURL, "https://") {
+		targetURL = rawURL
+	} else if strings.HasPrefix(rawURL, "ps.bitsathy.ac.in") {
+		targetURL = "https://" + rawURL
+	} else if strings.HasPrefix(rawURL, "/api/ps_app_v3") {
+		targetURL = "https://ps.bitsathy.ac.in" + rawURL
+	} else if strings.HasPrefix(rawURL, "/") {
+		targetURL = psBaseURLValue + rawURL
+	} else {
+		targetURL = psBaseURLValue + "/" + rawURL
+	}
+
+	method := strings.ToUpper(strings.TrimSpace(req.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+
+	var bodyReader io.Reader
+	if req.Body != "" && (method == http.MethodPost || method == http.MethodPut || method == http.MethodPatch || method == http.MethodDelete) {
+		bodyReader = strings.NewReader(req.Body)
+	}
+
+	upstreamReq, err := http.NewRequest(method, targetURL, bodyReader)
+	if err != nil {
+		c.JSON(http.StatusOK, ApiTestRunnerResponse{
+			Status:     http.StatusBadRequest,
+			StatusText: "400 Bad Request",
+			Error:      fmt.Sprintf("Failed to construct request: %v", err),
+			RequestInfo: ApiTestRunnerRequestInfo{
+				URL:    targetURL,
+				Method: method,
+			},
+		})
+		return
+	}
+
+	sentHeaders := make(map[string]string)
+	sentCookies := make(map[string]string)
+
+	// Apply default mobile headers if auto_auth is true
+	if req.AutoAuth {
+		defaultHeaders := map[string]string{
+			"User-Agent":      "ps_student/1 CFNetwork/3860.200.71 Darwin/25.1.0",
+			"Accept":          "application/json, text/plain, */*",
+			"Accept-Language": "en-IN,en;q=0.9",
+			"Priority":        "u=3, i",
+			"Accept-Encoding": "identity",
+		}
+		for k, v := range defaultHeaders {
+			upstreamReq.Header.Set(k, v)
+			sentHeaders[k] = v
+		}
+
+		// Inject PS session cookies
+		psCookie := c.GetString("ps_cookie")
+		deviceID := c.GetString("device_id")
+
+		if psCookie != "" {
+			upstreamReq.AddCookie(&http.Cookie{Name: "PS", Value: psCookie})
+			sentCookies["PS"] = psCookie
+		}
+		if deviceID != "" {
+			upstreamReq.AddCookie(&http.Cookie{Name: "Device-Identifier", Value: deviceID})
+			sentCookies["Device-Identifier"] = deviceID
+		}
+	}
+
+	// Apply custom cookies
+	for k, v := range req.CustomCookies {
+		if strings.TrimSpace(k) != "" {
+			upstreamReq.AddCookie(&http.Cookie{Name: k, Value: v})
+			sentCookies[k] = v
+		}
+	}
+
+	// Apply custom headers (overriding defaults if specified)
+	for k, v := range req.Headers {
+		trimmedKey := strings.TrimSpace(k)
+		if trimmedKey != "" {
+			upstreamReq.Header.Set(trimmedKey, v)
+			sentHeaders[trimmedKey] = v
+		}
+	}
+
+	// Set Content-Type default if body exists and header not explicitly set
+	if req.Body != "" && upstreamReq.Header.Get("Content-Type") == "" {
+		upstreamReq.Header.Set("Content-Type", "application/json")
+		sentHeaders["Content-Type"] = "application/json"
+	}
+
+	reqInfo := ApiTestRunnerRequestInfo{
+		URL:     targetURL,
+		Method:  method,
+		Headers: sentHeaders,
+		Cookies: sentCookies,
+	}
+
+	startTime := time.Now()
+	client := &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after 10 redirects")
+			}
+			return nil
+		},
+	}
+
+	resp, err := client.Do(upstreamReq)
+	durationMs := time.Since(startTime).Milliseconds()
+
+	if err != nil {
+		c.JSON(http.StatusOK, ApiTestRunnerResponse{
+			Status:      http.StatusBadGateway,
+			StatusText:  "502 Bad Gateway",
+			TimeMs:      durationMs,
+			Error:       fmt.Sprintf("Request failed: %v", err),
+			RequestInfo: reqInfo,
+		})
+		return
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		c.JSON(http.StatusOK, ApiTestRunnerResponse{
+			Status:      resp.StatusCode,
+			StatusText:  fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode)),
+			TimeMs:      durationMs,
+			Error:       fmt.Sprintf("Failed to read response body: %v", readErr),
+			RequestInfo: reqInfo,
+		})
+		return
+	}
+
+	respHeaders := make(map[string]string)
+	for k, vals := range resp.Header {
+		respHeaders[k] = strings.Join(vals, ", ")
+	}
+
+	var parsedJSON interface{}
+	isJSON := false
+	if len(bodyBytes) > 0 {
+		if err := json.Unmarshal(bodyBytes, &parsedJSON); err == nil {
+			isJSON = true
+		}
+	}
+
+	c.JSON(http.StatusOK, ApiTestRunnerResponse{
+		Status:      resp.StatusCode,
+		StatusText:  fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode)),
+		TimeMs:      durationMs,
+		SizeBytes:   int64(len(bodyBytes)),
+		Headers:     respHeaders,
+		Body:        string(bodyBytes),
+		JSON:        parsedJSON,
+		IsJSON:      isJSON,
+		RequestInfo: reqInfo,
+	})
+}
+
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
 func setSessionCookie(c *gin.Context, token string) {

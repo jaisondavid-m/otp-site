@@ -324,3 +324,13 @@ export function formatImageUrl(url, fallbackUserId = '') {
 
   return url || ''
 }
+
+// ─── API Tester (Mini Postman) ───────────────────────────────────────────────
+
+export function getTesterAuthInfo() {
+  return getJson('/api/tester/auth-info')
+}
+
+export function runApiTest(payload) {
+  return postJson('/api/tester/run', payload)
+}

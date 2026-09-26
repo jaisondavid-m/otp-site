@@ -118,6 +118,10 @@ func main() {
 		api.DELETE("/friends/:device_id", h.RemoveFriend)
 		api.POST("/friends/nickname", h.SetFriendNickname)
 		api.POST("/friends/submit-otp", h.SubmitFriendsOTP)
+
+		// API Tester / Mini Postman
+		api.GET("/tester/auth-info", h.GetTesterSessionAuth)
+		api.POST("/tester/run", h.RunApiTester)
 	}
 
 	admin := api.Group("/admin")
