@@ -10,7 +10,6 @@ function ShareOTP() {
 	const [info, setInfo] = useState(null)        // { valid, device_id, expires_at, targets, target_names }
 	const [checking, setChecking] = useState(Boolean(token))
 	const [invalidReason, setInvalidReason] = useState(token ? '' : 'No share token in URL.')
-	const [minsLeft, setMinsLeft] = useState(null)
 	const [mode, setMode] = useState('scanner')   // 'scanner' | 'otp'
 
 	const [digits, setDigits] = useState(['', '', '', '', '', ''])
@@ -21,21 +20,6 @@ function ShareOTP() {
 
 	const hasSession = useMemo(() => Boolean(localStorage.getItem('session_token')), [])
 
-	const formattedTargetNames = useMemo(() => {
-		if (!info) return ''
-		const names = (info.target_names || []).filter(Boolean)
-		if (names.length === 0 && info.targets) {
-			names.push(...info.targets.map((t) => t.name || t.device_id).filter(Boolean))
-		}
-		if (names.length === 0) {
-			if (info.name || info.device_id) names.push(info.name || info.device_id)
-		}
-		if (names.length === 0) return ''
-		if (names.length === 1) return names[0]
-		if (names.length === 2) return `${names[0]} and ${names[1]}`
-		return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
-	}, [info])
-
 	// Validate the token on mount
 	useEffect(() => {
 		if (!token) return
@@ -45,9 +29,6 @@ function ShareOTP() {
 				if (!active) return
 				if (res.valid) {
 					setInfo(res)
-					if (res.expires_at) {
-						setMinsLeft(Math.max(0, Math.round((new Date(res.expires_at) - Date.now()) / 60000)))
-					}
 				} else {
 					setInvalidReason(res.error || 'This link is invalid or has expired.')
 				}
@@ -190,15 +171,11 @@ function ShareOTP() {
 		)
 	}
 
-	const subtitleText = formattedTargetNames
-		? `Enter the 6-digit code to submit for ${formattedTargetNames}${!info.permanent && minsLeft !== null ? ` · ${minsLeft}m left` : ''}`
-		: "We've sent a 6-digit code to verify your identity"
-
 	return (
 		<OTPEntryView
 			title="OTP Entry"
 			heading="Enter Verification Code"
-			subtitle={subtitleText}
+			subtitle="We've sent a 6-digit code to verify your identity"
 			digits={digits}
 			onChangeDigits={setDigits}
 			onSubmit={handleSubmit}
