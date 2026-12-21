@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { getShareTokenInfo, submitShareOTP } from '../api/auth.js'
+import QRScannerView from '../Components/QRScannerView.jsx'
+import ScannerBottomNav from '../Components/ScannerBottomNav.jsx'
 
 function ShareOTP() {
 	const { token } = useParams()
 
 	const [info, setInfo] = useState(null)        // { valid, device_id, expires_at, targets, target_names }
-	const [checking, setChecking] = useState(true)
-	const [invalidReason, setInvalidReason] = useState('')
+	const [checking, setChecking] = useState(Boolean(token))
+	const [invalidReason, setInvalidReason] = useState(token ? '' : 'No share token in URL.')
+	const [minsLeft, setMinsLeft] = useState(null)
+	const [mode, setMode] = useState('scanner')   // 'scanner' | 'otp'
 
 	const [digits, setDigits] = useState(['', '', '', '', '', ''])
 	const inputRefs = useRef([])
@@ -15,6 +19,8 @@ function ShareOTP() {
 	const [submitting, setSubmitting] = useState(false)
 	const [message, setMessage] = useState(null)   // { type: 'success'|'error', text }
 	const [batchResults, setBatchResults] = useState(null)
+
+	const hasSession = useMemo(() => Boolean(localStorage.getItem('session_token')), [])
 
 	const formattedTargetNames = useMemo(() => {
 		if (!info) return ''
@@ -33,34 +39,106 @@ function ShareOTP() {
 
 	// Validate the token on mount
 	useEffect(() => {
-		if (!token) {
-			setInvalidReason('No share token in URL.')
-			setChecking(false)
-			return
-		}
+		if (!token) return
+		let active = true
 		getShareTokenInfo(token)
 			.then((res) => {
-				if (res.valid) setInfo(res)
-				else setInvalidReason(res.error || 'This link is invalid or has expired.')
+				if (!active) return
+				if (res.valid) {
+					setInfo(res)
+					if (res.expires_at) {
+						setMinsLeft(Math.max(0, Math.round((new Date(res.expires_at) - Date.now()) / 60000)))
+					}
+				} else {
+					setInvalidReason(res.error || 'This link is invalid or has expired.')
+				}
 			})
-			.catch(() => setInvalidReason('Failed to validate share link.'))
-			.finally(() => setChecking(false))
+			.catch(() => {
+				if (active) setInvalidReason('Failed to validate share link.')
+			})
+			.finally(() => {
+				if (active) setChecking(false)
+			})
+		return () => { active = false }
 	}, [token])
 
-	// Digit input handlers (same pattern as your OTP page)
+	const executeSubmit = useCallback(async (otpValue) => {
+		if (!otpValue) {
+			setMessage({ type: 'error', text: 'Please enter all 6 digits.' })
+			return
+		}
+		setSubmitting(true)
+		setMessage(null)
+		setBatchResults(null)
+		try {
+			const res = await submitShareOTP(token, otpValue)
+			if (res && Array.isArray(res.results)) {
+				setBatchResults(res.results)
+				const successCount = res.results.filter((r) => r.success).length
+				setMessage({
+					type: successCount > 0 ? 'success' : 'error',
+					text: `Broadcast OTP processed: ${successCount}/${res.results.length} target(s) succeeded.`,
+				})
+			} else {
+				const item = {
+					device_id: info?.device_id || '',
+					name: info?.name || '',
+					success: true,
+					status: 200,
+					data: res,
+				}
+				setBatchResults([item])
+				const textMsg = res?.message || res?.data?.message || (typeof res === 'string' ? res : 'OTP submitted successfully!')
+				setMessage({ type: 'success', text: textMsg })
+			}
+			setDigits(['', '', '', '', '', ''])
+			setTimeout(() => inputRefs.current[0]?.focus(), 50)
+		} catch (err) {
+			const item = {
+				device_id: info?.device_id || '',
+				name: info?.name || '',
+				success: false,
+				status: err.status || 500,
+				error: err.message || 'Failed to submit OTP.',
+			}
+			setBatchResults([item])
+			setMessage({ type: 'error', text: err.message || 'Failed to submit OTP.' })
+		} finally {
+			setSubmitting(false)
+		}
+	}, [token, info])
+
+	const handleQRScan = useCallback(({ digits: scannedDigits, submitValue }) => {
+		if (!submitValue) return
+		if (scannedDigits && scannedDigits.length === 6) {
+			setDigits(scannedDigits)
+		}
+		setMode('otp')
+		executeSubmit(submitValue)
+	}, [executeSubmit])
+
+	const handleSwitchToOTP = useCallback(() => {
+		setMode('otp')
+		setTimeout(() => inputRefs.current[0]?.focus(), 50)
+	}, [])
+
+	const handleOpenScanner = useCallback(() => {
+		setMessage(null)
+		setBatchResults(null)
+		setMode('scanner')
+	}, [])
+
+	// Digit input handlers
 	const handleDigitChange = (index, value) => {
 		const cleaned = value.replace(/\D/g, '')
 
 		// Full OTP pasted/typed
 		if (cleaned.length > 1) {
 			const next = cleaned.slice(0, 6).split('')
-
 			while (next.length < 6) {
 				next.push('')
 			}
-
 			setDigits(next)
-
 			const focusIndex = Math.min(cleaned.length, 5)
 			inputRefs.current[focusIndex]?.focus()
 			return
@@ -92,51 +170,13 @@ function ShareOTP() {
 		inputRefs.current[lastFilled]?.focus()
 	}
 
-	const handleSubmit = async () => {
+	const handleSubmit = () => {
 		const otp = digits.join('')
 		if (otp.length < 6) {
 			setMessage({ type: 'error', text: 'Please enter all 6 digits.' })
 			return
 		}
-		setSubmitting(true)
-		setMessage(null)
-		setBatchResults(null)
-		try {
-			const res = await submitShareOTP(token, otp)
-			if (res && Array.isArray(res.results)) {
-				setBatchResults(res.results)
-				const successCount = res.results.filter((r) => r.success).length
-				setMessage({
-					type: successCount > 0 ? 'success' : 'error',
-					text: `Broadcast OTP processed: ${successCount}/${res.results.length} target(s) succeeded.`,
-				})
-			} else {
-				const item = {
-					device_id: info?.device_id || '',
-					name: info?.name || '',
-					success: true,
-					status: 200,
-					data: res,
-				}
-				setBatchResults([item])
-				const textMsg = res?.message || res?.data?.message || (typeof res === 'string' ? res : 'OTP submitted successfully!')
-				setMessage({ type: 'success', text: textMsg })
-			}
-			setDigits(['', '', '', '', '', ''])
-			inputRefs.current[0]?.focus()
-		} catch (err) {
-			const item = {
-				device_id: info?.device_id || '',
-				name: info?.name || '',
-				success: false,
-				status: err.status || 500,
-				error: err.message || 'Failed to submit OTP.',
-			}
-			setBatchResults([item])
-			setMessage({ type: 'error', text: err.message || 'Failed to submit OTP.' })
-		} finally {
-			setSubmitting(false)
-		}
+		executeSubmit(otp)
 	}
 
 	const otp = digits.join('')
@@ -145,7 +185,7 @@ function ShareOTP() {
 	// ── Loading ──
 	if (checking) {
 		return (
-			<main className="otp-shell">
+			<main className="otp-shell otp-shell-immersive">
 				<div className="otp-card">
 					<div className="otp-panel">
 						<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '32px 0' }}>
@@ -163,7 +203,7 @@ function ShareOTP() {
 	// ── Invalid / Expired ──
 	if (!info) {
 		return (
-			<main className="otp-shell">
+			<main className="otp-shell otp-shell-immersive">
 				<div className="otp-card">
 					<div className="otp-panel">
 						<div className="otp-panel-header">
@@ -172,7 +212,7 @@ function ShareOTP() {
 								<h2>Link unavailable</h2>
 							</div>
 						</div>
-						<div className="otp-message error">
+						<div className="otp-message error" role="alert">
 							<span className="msg-icon">✕</span>
 							{invalidReason}
 						</div>
@@ -185,12 +225,20 @@ function ShareOTP() {
 		)
 	}
 
-	// ── Valid — show OTP form ──
-	const expiresAt = new Date(info.expires_at)
-	const minsLeft = Math.max(0, Math.round((expiresAt - Date.now()) / 60000))
+	// ── Valid — default to full-screen QR scanner matching app UI ──
+	if (mode === 'scanner') {
+		return (
+			<QRScannerView
+				onScan={handleQRScan}
+				onSwitchToOTP={handleSwitchToOTP}
+				allowNavigation={hasSession}
+			/>
+		)
+	}
 
+	// ── Manual OTP entry & results view (with same bottom bar) ──
 	return (
-		<main className="otp-shell">
+		<main className="otp-shell otp-shell-immersive">
 			<div className="otp-card">
 				<div className="otp-content">
 					<div className="otp-panel">
@@ -200,7 +248,11 @@ function ShareOTP() {
 								<div className="otp-panel-eyebrow">Shared OTP Entry</div>
 								<h2>Submit OTP</h2>
 							</div>
-							<span className="otp-char-count">⏱ {minsLeft}m left</span>
+							{info.permanent ? (
+								<span className="otp-char-count">∞ Active</span>
+							) : minsLeft !== null ? (
+								<span className="otp-char-count">⏱ {minsLeft}m left</span>
+							) : null}
 						</div>
 
 						<p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
@@ -218,6 +270,7 @@ function ShareOTP() {
 										maxLength={1}
 										placeholder="·"
 										value={d}
+										aria-label={`OTP digit ${i + 1}`}
 										className="otp-digit-input"
 										onChange={(e) => handleDigitChange(i, e.target.value)}
 										onKeyDown={(e) => handleDigitKeyDown(i, e)}
@@ -233,6 +286,7 @@ function ShareOTP() {
 										onClick={() => {
 											setDigits(['', '', '', '', '', ''])
 											setMessage(null)
+											setBatchResults(null)
 											inputRefs.current[0]?.focus()
 										}}
 										disabled={submitting}
@@ -254,8 +308,18 @@ function ShareOTP() {
 									</button>
 								</div>
 
+								<button
+									type="button"
+									className="btn btn-ghost"
+									style={{ width: '100%', justifyContent: 'center' }}
+									onClick={handleOpenScanner}
+									disabled={submitting}
+								>
+									Scan QR code instead
+								</button>
+
 								{message && (
-									<div className={`otp-message ${message.type}`}>
+									<div className={`otp-message ${message.type}`} role={message.type === 'error' ? 'alert' : 'status'}>
 										<span className="msg-icon">{message.type === 'success' ? '✓' : '✕'}</span>
 										{message.text}
 									</div>
@@ -267,7 +331,7 @@ function ShareOTP() {
 											Target Response Breakdown ({batchResults.length} Account{batchResults.length === 1 ? '' : 's'}):
 										</div>
 										{batchResults.map((item, i) => {
-											let respMsg = ''
+											let respMsg
 											if (item.error) {
 												respMsg = item.error
 											} else if (item.data) {
@@ -332,6 +396,12 @@ function ShareOTP() {
 					</div>
 				</div>
 			</div>
+
+			<ScannerBottomNav
+				isScannerActive={false}
+				onScanClick={handleOpenScanner}
+				allowNavigation={hasSession}
+			/>
 		</main>
 	)
 }

@@ -1,0 +1,290 @@
+import { useEffect, useRef, useState, useCallback } from 'react'
+import jsQR from 'jsqr'
+import ScannerBottomNav from './ScannerBottomNav.jsx'
+
+function parseQRPayload(raw) {
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return { raw: '', digits: null, submitValue: '' }
+
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (parsed && typeof parsed === 'object') {
+      const candidate = String(parsed.otp ?? parsed.code ?? '').trim()
+      if (/^\d{6}$/.test(candidate)) {
+        return { raw: trimmed, digits: candidate.split(''), submitValue: candidate }
+      }
+      if (candidate) {
+        return { raw: trimmed, digits: null, submitValue: candidate }
+      }
+    }
+  } catch {
+    // Not JSON
+  }
+
+  try {
+    const url = new URL(trimmed)
+    const param = (url.searchParams.get('otp') || url.searchParams.get('code') || '').trim()
+    if (/^\d{6}$/.test(param)) {
+      return { raw: trimmed, digits: param.split(''), submitValue: param }
+    }
+  } catch {
+    // Not a URL
+  }
+
+  if (/^\d{6}$/.test(trimmed)) {
+    return { raw: trimmed, digits: trimmed.split(''), submitValue: trimmed }
+  }
+
+  const sixMatch = trimmed.match(/\b(\d{6})\b/)
+  if (sixMatch) {
+    return { raw: trimmed, digits: sixMatch[1].split(''), submitValue: sixMatch[1] }
+  }
+
+  return { raw: trimmed, digits: null, submitValue: trimmed }
+}
+
+function QRScannerView({
+  onScan,
+  onSwitchToOTP,
+  allowNavigation = true,
+  caption = 'Position QR code within the frame to scan',
+}) {
+  const videoRef = useRef(null)
+  const canvasRef = useRef(null)
+  const streamRef = useRef(null)
+  const rafRef = useRef(null)
+  const hasScannedRef = useRef(false)
+  const isMountedRef = useRef(true)
+  const onScanRef = useRef(onScan)
+
+  const [scannerError, setScannerError] = useState('')
+  const [cameraReady, setCameraReady] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    onScanRef.current = onScan
+  }, [onScan])
+
+  const stopCamera = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current)
+      rafRef.current = null
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null
+    }
+  }, [])
+
+  useEffect(() => {
+    isMountedRef.current = true
+    hasScannedRef.current = false
+
+    let detector = null
+    if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+      try {
+        detector = new window.BarcodeDetector({ formats: ['qr_code'] })
+      } catch {
+        detector = null
+      }
+    }
+
+    let lastScanTime = 0
+    let isDetecting = false
+
+    const handleDecoded = (rawValue) => {
+      if (!rawValue || hasScannedRef.current || !isMountedRef.current) return
+      hasScannedRef.current = true
+      try {
+        navigator.vibrate?.(60)
+      } catch {
+        // Ignore vibration failures
+      }
+      stopCamera()
+      onScanRef.current?.(parseQRPayload(rawValue))
+    }
+
+    const scanLoop = async (timestamp) => {
+      if (!isMountedRef.current || hasScannedRef.current) return
+
+      const video = videoRef.current
+      if (video && video.readyState >= video.HAVE_ENOUGH_DATA && video.videoWidth > 0 && timestamp - lastScanTime >= 160 && !isDetecting) {
+        lastScanTime = timestamp
+        isDetecting = true
+
+        try {
+          if (detector) {
+            const barcodes = await detector.detect(video)
+            if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+              handleDecoded(barcodes[0].rawValue)
+              return
+            }
+          } else if (canvasRef.current) {
+            const canvas = canvasRef.current
+            const maxDim = 640
+            const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight))
+            const width = Math.max(1, Math.floor(video.videoWidth * scale))
+            const height = Math.max(1, Math.floor(video.videoHeight * scale))
+            if (canvas.width !== width) canvas.width = width
+            if (canvas.height !== height) canvas.height = height
+
+            const ctx = canvas.getContext('2d', { willReadFrequently: true })
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, width, height)
+              const imageData = ctx.getImageData(0, 0, width, height)
+              const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                inversionAttempts: 'dontInvert',
+              })
+              if (code?.data) {
+                handleDecoded(code.data)
+                return
+              }
+            }
+          }
+        } catch {
+          // If native BarcodeDetector fails unexpectedly, fall back to jsQR on next frame
+          detector = null
+        } finally {
+          isDetecting = false
+        }
+      }
+
+      if (isMountedRef.current && !hasScannedRef.current) {
+        rafRef.current = requestAnimationFrame(scanLoop)
+      }
+    }
+
+    const startCamera = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (isMountedRef.current) {
+          setScannerError('Camera is not supported in this browser.')
+        }
+        return
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        })
+
+        if (!isMountedRef.current) {
+          stream.getTracks().forEach((track) => track.stop())
+          return
+        }
+
+        streamRef.current = stream
+        const video = videoRef.current
+        if (video) {
+          video.srcObject = stream
+          video.onloadedmetadata = () => {
+            if (!isMountedRef.current) return
+            video.play()
+              .then(() => {
+                if (!isMountedRef.current) return
+                setCameraReady(true)
+                rafRef.current = requestAnimationFrame(scanLoop)
+              })
+              .catch(() => {
+                if (isMountedRef.current) {
+                  setScannerError('Tap Retry to start camera preview.')
+                }
+              })
+          }
+        }
+      } catch (err) {
+        if (!isMountedRef.current) return
+        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+          setScannerError('Camera permission denied. Allow camera access or use OTP.')
+        } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+          setScannerError('No camera found on this device.')
+        } else {
+          setScannerError('Unable to access camera. Check permissions or use OTP.')
+        }
+      }
+    }
+
+    startCamera()
+
+    return () => {
+      isMountedRef.current = false
+      stopCamera()
+    }
+  }, [attempt, stopCamera])
+
+  const handleRetry = () => {
+    stopCamera()
+    setScannerError('')
+    setCameraReady(false)
+    setAttempt((n) => n + 1)
+  }
+
+  return (
+    <div className="qr-scanner-screen" role="main" aria-label="QR code scanner">
+      <video
+        ref={videoRef}
+        className={`qr-scanner-video${cameraReady ? ' is-ready' : ''}`}
+        playsInline
+        muted
+        autoPlay
+      />
+      <canvas ref={canvasRef} className="qr-scanner-canvas" aria-hidden="true" />
+      <div className="qr-scanner-tint" aria-hidden="true" />
+
+      <div className="qr-scanner-content">
+        <div className="qr-scanner-spacer-top" />
+
+        <div className="qr-viewfinder-group">
+          <div className="qr-viewfinder" aria-hidden="true">
+            <span className="qr-corner qr-corner-tl" />
+            <span className="qr-corner qr-corner-tr" />
+            <span className="qr-corner qr-corner-bl" />
+            <span className="qr-corner qr-corner-br" />
+            <span className="qr-scan-line" />
+          </div>
+
+          <p className="qr-caption">{caption}</p>
+
+          {scannerError && (
+            <div className="qr-scanner-error-box" role="alert">
+              <span>{scannerError}</span>
+              <button type="button" className="qr-scanner-retry-btn" onClick={handleRetry}>
+                Retry
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="qr-scanner-spacer-bottom" />
+
+        <div className="qr-use-otp-wrap">
+          <button
+            type="button"
+            className="qr-use-otp-btn"
+            onClick={() => {
+              stopCamera()
+              onSwitchToOTP?.()
+            }}
+          >
+            Use OTP
+          </button>
+        </div>
+      </div>
+
+      <ScannerBottomNav
+        isScannerActive
+        onScanClick={handleRetry}
+        allowNavigation={allowNavigation}
+      />
+    </div>
+  )
+}
+
+export default QRScannerView

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import AuthPage from '../Pages/AuthPage.jsx'
 import Home from '../Pages/Home.jsx'
 import OTP from '../Pages/OTP.jsx'
@@ -32,9 +32,15 @@ function AdminRoute({ children, isAuthenticated, isAdmin }) {
 }
 
 function Layout({ children, isAuthenticated, onLogout, isAdmin }) {
+	const location = useLocation()
+	const isImmersiveScannerRoute =
+		location.pathname === '/otp' ||
+		location.pathname === '/otp/' ||
+		location.pathname.startsWith('/share/')
+
 	return (
 		<div className="app-container">
-			{isAuthenticated && <Navbar onLogout={onLogout} isAdmin={isAdmin} />}
+			{isAuthenticated && !isImmersiveScannerRoute && <Navbar onLogout={onLogout} isAdmin={isAdmin} />}
 			<div className="app-content">
 				{children}
 			</div>
