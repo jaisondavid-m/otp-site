@@ -43,6 +43,16 @@ function parseQRPayload(raw) {
   return { raw: trimmed, digits: null, submitValue: trimmed }
 }
 
+function exitFullscreenSafely() {
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {})
+    }
+  } catch {
+    // Ignore fullscreen exit errors
+  }
+}
+
 function QRScannerView({
   onScan,
   onSwitchToOTP,
@@ -56,6 +66,8 @@ function QRScannerView({
   const hasScannedRef = useRef(false)
   const isMountedRef = useRef(true)
   const onScanRef = useRef(onScan)
+  const enteredFullscreenRef = useRef(false)
+  const userExitedFullscreenRef = useRef(false)
 
   const [scannerError, setScannerError] = useState('')
   const [cameraReady, setCameraReady] = useState(false)
@@ -64,6 +76,55 @@ function QRScannerView({
   useEffect(() => {
     onScanRef.current = onScan
   }, [onScan])
+
+  const requestFullscreen = useCallback((force = false) => {
+    if (typeof document === 'undefined') return
+    if (!force && userExitedFullscreenRef.current) return
+    const el = document.documentElement
+    if (!document.fullscreenEnabled || !el.requestFullscreen || document.fullscreenElement) return
+    try {
+      const promise = el.requestFullscreen({ navigationUI: 'hide' })
+      if (promise && typeof promise.then === 'function') {
+        promise
+          .then(() => {
+            enteredFullscreenRef.current = true
+            userExitedFullscreenRef.current = false
+          })
+          .catch(() => {})
+      }
+    } catch {
+      // Ignore fullscreen request errors on unsupported browsers
+    }
+  }, [])
+
+  // Blend browser top bar, allow clean scroll-to-collapse, and track fullscreen state
+  useEffect(() => {
+    const root = document.documentElement
+    root.classList.add('scanner-immersive-active')
+
+    const themeMeta = document.querySelector('meta[name="theme-color"]')
+    const previousTheme = themeMeta?.getAttribute('content') || ''
+    if (themeMeta) {
+      themeMeta.setAttribute('content', '#2b2723')
+    }
+
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && enteredFullscreenRef.current) {
+        enteredFullscreenRef.current = false
+        userExitedFullscreenRef.current = true
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+
+    return () => {
+      root.classList.remove('scanner-immersive-active')
+      if (themeMeta) {
+        themeMeta.setAttribute('content', previousTheme || '#f5f4fa')
+      }
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      window.scrollTo(0, 0)
+    }
+  }, [])
 
   const stopCamera = useCallback(() => {
     if (rafRef.current) {
@@ -104,6 +165,7 @@ function QRScannerView({
         // Ignore vibration failures
       }
       stopCamera()
+      exitFullscreenSafely()
       onScanRef.current?.(parseQRPayload(rawValue))
     }
 
@@ -220,69 +282,85 @@ function QRScannerView({
   }, [attempt, stopCamera])
 
   const handleRetry = () => {
+    requestFullscreen(true)
     stopCamera()
     setScannerError('')
     setCameraReady(false)
     setAttempt((n) => n + 1)
   }
 
+  const handleScreenTap = (e) => {
+    if (e.target.closest('button, a, input, nav')) return
+    requestFullscreen(false)
+  }
+
+  const handleSwitchToOTP = () => {
+    stopCamera()
+    exitFullscreenSafely()
+    onSwitchToOTP?.()
+  }
+
   return (
-    <div className="qr-scanner-screen" role="main" aria-label="QR code scanner">
-      <video
-        ref={videoRef}
-        className={`qr-scanner-video${cameraReady ? ' is-ready' : ''}`}
-        playsInline
-        muted
-        autoPlay
-      />
-      <canvas ref={canvasRef} className="qr-scanner-canvas" aria-hidden="true" />
-      <div className="qr-scanner-tint" aria-hidden="true" />
+    <div className="qr-scanner-scroll-host">
+      <div
+        className="qr-scanner-screen"
+        role="main"
+        aria-label="QR code scanner"
+        onClick={handleScreenTap}
+      >
+        <video
+          ref={videoRef}
+          className={`qr-scanner-video${cameraReady ? ' is-ready' : ''}`}
+          playsInline
+          muted
+          autoPlay
+        />
+        <canvas ref={canvasRef} className="qr-scanner-canvas" aria-hidden="true" />
+        <div className="qr-scanner-tint" aria-hidden="true" />
 
-      <div className="qr-scanner-content">
-        <div className="qr-scanner-spacer-top" />
+        <div className="qr-scanner-content">
+          <div className="qr-scanner-spacer-top" />
 
-        <div className="qr-viewfinder-group">
-          <div className="qr-viewfinder" aria-hidden="true">
-            <span className="qr-corner qr-corner-tl" />
-            <span className="qr-corner qr-corner-tr" />
-            <span className="qr-corner qr-corner-bl" />
-            <span className="qr-corner qr-corner-br" />
-            <span className="qr-scan-line" />
+          <div className="qr-viewfinder-group">
+            <div className="qr-viewfinder" aria-hidden="true">
+              <span className="qr-corner qr-corner-tl" />
+              <span className="qr-corner qr-corner-tr" />
+              <span className="qr-corner qr-corner-bl" />
+              <span className="qr-corner qr-corner-br" />
+              <span className="qr-scan-line" />
+            </div>
+
+            <p className="qr-caption">{caption}</p>
+
+            {scannerError && (
+              <div className="qr-scanner-error-box" role="alert">
+                <span>{scannerError}</span>
+                <button type="button" className="qr-scanner-retry-btn" onClick={handleRetry}>
+                  Retry
+                </button>
+              </div>
+            )}
           </div>
 
-          <p className="qr-caption">{caption}</p>
+          <div className="qr-scanner-spacer-bottom" />
 
-          {scannerError && (
-            <div className="qr-scanner-error-box" role="alert">
-              <span>{scannerError}</span>
-              <button type="button" className="qr-scanner-retry-btn" onClick={handleRetry}>
-                Retry
-              </button>
-            </div>
-          )}
+          <div className="qr-use-otp-wrap">
+            <button
+              type="button"
+              className="qr-use-otp-btn"
+              onClick={handleSwitchToOTP}
+            >
+              Use OTP
+            </button>
+          </div>
         </div>
 
-        <div className="qr-scanner-spacer-bottom" />
-
-        <div className="qr-use-otp-wrap">
-          <button
-            type="button"
-            className="qr-use-otp-btn"
-            onClick={() => {
-              stopCamera()
-              onSwitchToOTP?.()
-            }}
-          >
-            Use OTP
-          </button>
-        </div>
+        <ScannerBottomNav
+          isScannerActive
+          onScanClick={handleRetry}
+          allowNavigation={allowNavigation}
+        />
       </div>
-
-      <ScannerBottomNav
-        isScannerActive
-        onScanClick={handleRetry}
-        allowNavigation={allowNavigation}
-      />
     </div>
   )
 }

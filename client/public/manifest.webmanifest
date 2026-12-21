@@ -1,0 +1,15 @@
+{
+  "name": "PCDP",
+  "short_name": "PCDP",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#2b2723",
+  "theme_color": "#2b2723",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
