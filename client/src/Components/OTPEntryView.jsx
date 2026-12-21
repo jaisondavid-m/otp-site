@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
+import ScanResultModal from './ScanResultModal.jsx'
 
 function OTPEntryView({
   title = 'OTP Entry',
@@ -9,8 +10,8 @@ function OTPEntryView({
   onSubmit,
   onBack,
   loading = false,
-  message = null, // { type: 'success' | 'error', text: string }
-  children,
+  resultStatus = null, // null | 'loading' | 'approved' | 'error'
+  onDismissResult,
 }) {
   const [activeIndex, setActiveIndex] = useState(() => {
     const firstEmpty = digits.findIndex((d) => !d)
@@ -74,7 +75,7 @@ function OTPEntryView({
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
-      if (loading) return
+      if (loading || resultStatus) return
 
       if (/^\d$/.test(e.key)) {
         e.preventDefault()
@@ -110,7 +111,7 @@ function OTPEntryView({
     }
 
     const handlePaste = (e) => {
-      if (loading) return
+      if (loading || resultStatus) return
       const pasted = e.clipboardData?.getData('text')?.replace(/\D/g, '').slice(0, 6)
       if (!pasted) return
       e.preventDefault()
@@ -125,7 +126,7 @@ function OTPEntryView({
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('paste', handlePaste)
     }
-  }, [digits, activeIndex, isComplete, loading, onChangeDigits, onSubmit])
+  }, [digits, activeIndex, isComplete, loading, resultStatus, onChangeDigits, onSubmit])
 
   const handleDigitPress = (num) => {
     if (loading) return
@@ -158,12 +159,18 @@ function OTPEntryView({
     onBack?.()
   }
 
+  const handleScreenClick = (e) => {
+    if (resultStatus) return
+    if (e.target.closest('.srm-overlay')) return
+    requestFullscreen()
+  }
+
   return (
     <div
       className="otpe-screen"
       role="main"
       aria-label={title}
-      onClick={requestFullscreen}
+      onClick={handleScreenClick}
     >
       <header className="otpe-header">
         <button
@@ -230,16 +237,6 @@ function OTPEntryView({
               />
             </div>
           </div>
-
-          {message && (
-            <div
-              className={`otpe-message ${message.type}`}
-              role={message.type === 'error' ? 'alert' : 'status'}
-            >
-              <span className="msg-icon">{message.type === 'success' ? '✓' : '✕'}</span>
-              <span>{message.text}</span>
-            </div>
-          )}
 
           <div className="otpe-keypad" role="group" aria-label="Numeric keypad">
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
@@ -316,10 +313,10 @@ function OTPEntryView({
               )}
             </button>
           </div>
-
-          {children && <div className="otpe-extra">{children}</div>}
         </div>
       </div>
+
+      <ScanResultModal status={resultStatus} onClose={onDismissResult} />
     </div>
   )
 }

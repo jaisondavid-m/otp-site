@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import jsQR from 'jsqr'
 import ScannerBottomNav from './ScannerBottomNav.jsx'
+import ScanResultModal from './ScanResultModal.jsx'
 
 function parseQRPayload(raw) {
   const trimmed = String(raw || '').trim()
@@ -62,12 +63,15 @@ function QRScannerView({
   onSwitchToOTP,
   allowNavigation = true,
   caption = 'Position QR code within the frame to scan',
+  resultStatus = null, // null | 'loading' | 'approved' | 'error'
+  onDismissResult,
 }) {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const streamRef = useRef(null)
   const rafRef = useRef(null)
   const hasScannedRef = useRef(false)
+  const isPausedRef = useRef(false)
   const isMountedRef = useRef(true)
   const onScanRef = useRef(onScan)
   const enteredFullscreenRef = useRef(false)
@@ -80,6 +84,16 @@ function QRScannerView({
   useEffect(() => {
     onScanRef.current = onScan
   }, [onScan])
+
+  // Pause decoding while result modal is visible; resume cleanly when dismissed
+  useEffect(() => {
+    if (resultStatus) {
+      isPausedRef.current = true
+    } else {
+      isPausedRef.current = false
+      hasScannedRef.current = false
+    }
+  }, [resultStatus])
 
   const requestFullscreen = useCallback((force = false) => {
     if (typeof document === 'undefined') return
@@ -161,22 +175,31 @@ function QRScannerView({
     let isDetecting = false
 
     const handleDecoded = (rawValue) => {
-      if (!rawValue || hasScannedRef.current || !isMountedRef.current) return
+      if (!rawValue || hasScannedRef.current || isPausedRef.current || !isMountedRef.current) return
       hasScannedRef.current = true
+      isPausedRef.current = true
       try {
         navigator.vibrate?.(60)
       } catch {
         // Ignore vibration failures
       }
-      stopCamera()
+      // Keep camera running behind the modal scrim; decoding stays paused until dismissed
       onScanRef.current?.(parseQRPayload(rawValue))
     }
 
     const scanLoop = async (timestamp) => {
-      if (!isMountedRef.current || hasScannedRef.current) return
+      if (!isMountedRef.current) return
 
       const video = videoRef.current
-      if (video && video.readyState >= video.HAVE_ENOUGH_DATA && video.videoWidth > 0 && timestamp - lastScanTime >= 160 && !isDetecting) {
+      if (
+        !isPausedRef.current &&
+        !hasScannedRef.current &&
+        video &&
+        video.readyState >= video.HAVE_ENOUGH_DATA &&
+        video.videoWidth > 0 &&
+        timestamp - lastScanTime >= 160 &&
+        !isDetecting
+      ) {
         lastScanTime = timestamp
         isDetecting = true
 
@@ -185,7 +208,6 @@ function QRScannerView({
             const barcodes = await detector.detect(video)
             if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
               handleDecoded(barcodes[0].rawValue)
-              return
             }
           } else if (canvasRef.current) {
             const canvas = canvasRef.current
@@ -205,7 +227,6 @@ function QRScannerView({
               })
               if (code?.data) {
                 handleDecoded(code.data)
-                return
               }
             }
           }
@@ -217,7 +238,7 @@ function QRScannerView({
         }
       }
 
-      if (isMountedRef.current && !hasScannedRef.current) {
+      if (isMountedRef.current) {
         rafRef.current = requestAnimationFrame(scanLoop)
       }
     }
@@ -293,6 +314,7 @@ function QRScannerView({
   }
 
   const handleScreenTap = (e) => {
+    if (resultStatus) return
     if (e.target.closest('button, a, input, nav')) return
     requestFullscreen(false)
   }
@@ -332,7 +354,7 @@ function QRScannerView({
               <span className="qr-corner qr-corner-tr" />
               <span className="qr-corner qr-corner-bl" />
               <span className="qr-corner qr-corner-br" />
-              <span className="qr-scan-line" />
+              {!resultStatus && <span className="qr-scan-line" />}
             </div>
 
             <p className="qr-caption">{caption}</p>
@@ -365,6 +387,8 @@ function QRScannerView({
           onScanClick={handleRetry}
           allowNavigation={allowNavigation}
         />
+
+        <ScanResultModal status={resultStatus} onClose={onDismissResult} />
       </div>
     </div>
   )

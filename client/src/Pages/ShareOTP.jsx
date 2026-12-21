@@ -13,10 +13,8 @@ function ShareOTP() {
 	const [mode, setMode] = useState('scanner')   // 'scanner' | 'otp'
 
 	const [digits, setDigits] = useState(['', '', '', '', '', ''])
-
 	const [submitting, setSubmitting] = useState(false)
-	const [message, setMessage] = useState(null)   // { type: 'success'|'error', text }
-	const [batchResults, setBatchResults] = useState(null)
+	const [resultStatus, setResultStatus] = useState(null) // null | 'loading' | 'approved' | 'error'
 
 	const hasSession = useMemo(() => Boolean(localStorage.getItem('session_token')), [])
 
@@ -43,77 +41,48 @@ function ShareOTP() {
 	}, [token])
 
 	const executeSubmit = useCallback(async (otpValue) => {
-		if (!otpValue) {
-			setMessage({ type: 'error', text: 'Please enter all 6 digits.' })
-			return
-		}
+		if (!otpValue) return
 		setSubmitting(true)
-		setMessage(null)
-		setBatchResults(null)
+		setResultStatus('loading')
 		try {
 			const res = await submitShareOTP(token, otpValue)
 			if (res && Array.isArray(res.results)) {
-				setBatchResults(res.results)
 				const successCount = res.results.filter((r) => r.success).length
-				setMessage({
-					type: successCount > 0 ? 'success' : 'error',
-					text: `Broadcast OTP processed: ${successCount}/${res.results.length} target(s) succeeded.`,
-				})
+				setResultStatus(successCount > 0 ? 'approved' : 'error')
 			} else {
-				const item = {
-					device_id: info?.device_id || '',
-					name: info?.name || '',
-					success: true,
-					status: 200,
-					data: res,
-				}
-				setBatchResults([item])
-				const textMsg = res?.message || res?.data?.message || (typeof res === 'string' ? res : 'OTP submitted successfully!')
-				setMessage({ type: 'success', text: textMsg })
+				setResultStatus('approved')
 			}
 			setDigits(['', '', '', '', '', ''])
-		} catch (err) {
-			const item = {
-				device_id: info?.device_id || '',
-				name: info?.name || '',
-				success: false,
-				status: err.status || 500,
-				error: err.message || 'Failed to submit OTP.',
-			}
-			setBatchResults([item])
-			setMessage({ type: 'error', text: err.message || 'Failed to submit OTP.' })
+		} catch {
+			setResultStatus('error')
 		} finally {
 			setSubmitting(false)
 		}
-	}, [token, info])
+	}, [token])
 
-	const handleQRScan = useCallback(({ digits: scannedDigits, submitValue }) => {
+	// Keep user on the QR scanner page and display the result modal right on top of it
+	const handleQRScan = useCallback(({ submitValue }) => {
 		if (!submitValue) return
-		if (scannedDigits && scannedDigits.length === 6) {
-			setDigits(scannedDigits)
-		}
-		setMode('otp')
 		executeSubmit(submitValue)
 	}, [executeSubmit])
 
+	const handleDismissResult = useCallback(() => {
+		setResultStatus(null)
+	}, [])
+
 	const handleSwitchToOTP = useCallback(() => {
-		setMessage(null)
-		setBatchResults(null)
+		setResultStatus(null)
 		setMode('otp')
 	}, [])
 
 	const handleOpenScanner = useCallback(() => {
-		setMessage(null)
-		setBatchResults(null)
+		setResultStatus(null)
 		setMode('scanner')
 	}, [])
 
 	const handleSubmit = useCallback(() => {
 		const otp = digits.join('')
-		if (otp.length < 6) {
-			setMessage({ type: 'error', text: 'Please enter all 6 digits.' })
-			return
-		}
+		if (otp.length < 6) return
 		executeSubmit(otp)
 	}, [digits, executeSubmit])
 
@@ -167,6 +136,8 @@ function ShareOTP() {
 				onScan={handleQRScan}
 				onSwitchToOTP={handleSwitchToOTP}
 				allowNavigation={hasSession}
+				resultStatus={resultStatus}
+				onDismissResult={handleDismissResult}
 			/>
 		)
 	}
@@ -181,53 +152,9 @@ function ShareOTP() {
 			onSubmit={handleSubmit}
 			onBack={handleOpenScanner}
 			loading={submitting}
-			message={message}
-		>
-			{batchResults && (
-				<div className="otpe-results">
-					<div className="otpe-results-title">
-						Target Response Breakdown ({batchResults.length} Account{batchResults.length === 1 ? '' : 's'})
-					</div>
-					{batchResults.map((item, i) => {
-						let respMsg
-						if (item.error) {
-							respMsg = item.error
-						} else if (item.data) {
-							if (typeof item.data === 'string') respMsg = item.data
-							else if (item.data.message) respMsg = item.data.message
-							else if (item.data.error) respMsg = item.data.error
-							else respMsg = JSON.stringify(item.data)
-						} else {
-							respMsg = item.success ? 'Success' : 'Failed'
-						}
-
-						const displayName = item.name || item.device_id
-
-						return (
-							<div
-								key={i}
-								className={`otpe-result-card${item.success ? ' is-success' : ' is-error'}`}
-							>
-								<div className="otpe-result-head">
-									<div className="otpe-result-id-wrap">
-										<span className="otpe-result-name">👤 {displayName}</span>
-										{item.name && item.device_id && (
-											<span className="otpe-result-id">ID: {item.device_id}</span>
-										)}
-									</div>
-									<span className={`otpe-result-badge${item.success ? ' is-success' : ' is-error'}`}>
-										{item.success ? '✓ Success' : `✕ Failed (${item.status || 'Err'})`}
-									</span>
-								</div>
-								<div className="otpe-result-body">
-									<strong>Response:</strong> {respMsg}
-								</div>
-							</div>
-						)
-					})}
-				</div>
-			)}
-		</OTPEntryView>
+			resultStatus={resultStatus}
+			onDismissResult={handleDismissResult}
+		/>
 	)
 }
 

@@ -7,41 +7,42 @@ function OTP() {
   const [mode, setMode] = useState('scanner') // 'scanner' | 'otp'
   const [otp, setOtp] = useState(['', '', '', '', '', ''])
   const [loading, setLoading] = useState(false)
-  const [feedback, setFeedback] = useState(null) // { type: 'success' | 'error', text: string }
+  const [resultStatus, setResultStatus] = useState(null) // null | 'loading' | 'approved' | 'error'
 
   const otpString = otp.join('')
 
   const executeSubmit = useCallback(async (value) => {
     if (!value) return
     setLoading(true)
-    setFeedback(null)
+    setResultStatus('loading')
     try {
-      const response = await submitOTP(value)
-      setFeedback({ type: 'success', text: response.message || 'OTP verified successfully.' })
+      await submitOTP(value)
+      setResultStatus('approved')
       setOtp(['', '', '', '', '', ''])
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Verification failed.' })
+    } catch {
+      setResultStatus('error')
     } finally {
       setLoading(false)
     }
   }, [])
 
-  const handleQRScan = useCallback(({ digits, submitValue }) => {
+  // Keep user on the QR scanner page and display the result modal right on top of it
+  const handleQRScan = useCallback(({ submitValue }) => {
     if (!submitValue) return
-    if (digits && digits.length === 6) {
-      setOtp(digits)
-    }
-    setMode('otp')
     executeSubmit(submitValue)
   }, [executeSubmit])
 
+  const handleDismissResult = useCallback(() => {
+    setResultStatus(null)
+  }, [])
+
   const handleSwitchToOTP = useCallback(() => {
-    setFeedback(null)
+    setResultStatus(null)
     setMode('otp')
   }, [])
 
   const handleOpenScanner = useCallback(() => {
-    setFeedback(null)
+    setResultStatus(null)
     setMode('scanner')
   }, [])
 
@@ -56,6 +57,8 @@ function OTP() {
         onScan={handleQRScan}
         onSwitchToOTP={handleSwitchToOTP}
         allowNavigation
+        resultStatus={resultStatus}
+        onDismissResult={handleDismissResult}
       />
     )
   }
@@ -70,7 +73,8 @@ function OTP() {
       onSubmit={handleSubmit}
       onBack={handleOpenScanner}
       loading={loading}
-      message={feedback}
+      resultStatus={resultStatus}
+      onDismissResult={handleDismissResult}
     />
   )
 }
