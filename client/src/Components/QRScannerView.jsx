@@ -7,41 +7,108 @@ function parseQRPayload(raw) {
   const trimmed = String(raw || '').trim()
   if (!trimmed) return { raw: '', digits: null, submitValue: '' }
 
+  // 1. JSON payload: check explicit OTP / QR fields in priority order
   try {
     const parsed = JSON.parse(trimmed)
-    if (parsed && typeof parsed === 'object') {
-      const candidate = String(parsed.otp ?? parsed.code ?? '').trim()
-      if (/^\d{6}$/.test(candidate)) {
-        return { raw: trimmed, digits: candidate.split(''), submitValue: candidate }
-      }
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const candidate = String(
+        parsed.otp ?? parsed.code ?? parsed.qr_value ?? parsed.qr ?? parsed.value ?? ''
+      ).trim()
       if (candidate) {
-        return { raw: trimmed, digits: null, submitValue: candidate }
+        return {
+          raw: trimmed,
+          digits: /^\d{6}$/.test(candidate) ? candidate.split('') : null,
+          submitValue: candidate,
+        }
       }
     }
   } catch {
     // Not JSON
   }
 
+  // 2. URL payload: check explicit query params
   try {
     const url = new URL(trimmed)
-    const param = (url.searchParams.get('otp') || url.searchParams.get('code') || '').trim()
-    if (/^\d{6}$/.test(param)) {
-      return { raw: trimmed, digits: param.split(''), submitValue: param }
+    const param = (
+      url.searchParams.get('otp') ||
+      url.searchParams.get('code') ||
+      url.searchParams.get('qr_value') ||
+      url.searchParams.get('qr') ||
+      ''
+    ).trim()
+    if (param) {
+      return {
+        raw: trimmed,
+        digits: /^\d{6}$/.test(param) ? param.split('') : null,
+        submitValue: param,
+      }
     }
   } catch {
     // Not a URL
   }
 
+  // 3. Plain 6-digit OTP
   if (/^\d{6}$/.test(trimmed)) {
     return { raw: trimmed, digits: trimmed.split(''), submitValue: trimmed }
   }
 
-  const sixMatch = trimmed.match(/\b(\d{6})\b/)
-  if (sixMatch) {
-    return { raw: trimmed, digits: sixMatch[1].split(''), submitValue: sixMatch[1] }
+  // 4. Preserve raw QR value intact (never strip arbitrary 6-digit substrings)
+  return { raw: trimmed, digits: null, submitValue: trimmed }
+}
+
+function pickCenteredBarcode(barcodes, videoWidth, videoHeight) {
+  if (!barcodes || barcodes.length === 0) return null
+  const valid = barcodes.filter((b) => b && typeof b.rawValue === 'string' && b.rawValue.trim())
+  if (valid.length === 0) return null
+  if (valid.length === 1) return valid[0]
+
+  const cx = videoWidth / 2
+  const cy = videoHeight / 2
+  valid.sort((a, b) => {
+    const ab = a.boundingBox
+    const bb = b.boundingBox
+    const ad = ab ? (ab.x + ab.width / 2 - cx) ** 2 + (ab.y + ab.height / 2 - cy) ** 2 : Infinity
+    const bd = bb ? (bb.x + bb.width / 2 - cx) ** 2 + (bb.y + bb.height / 2 - cy) ** 2 : Infinity
+    return ad - bd
+  })
+  return valid[0]
+}
+
+function decodeWithJsQR(video, canvas, useCenterCrop) {
+  const vw = video.videoWidth
+  const vh = video.videoHeight
+  if (!vw || !vh) return null
+
+  let sx = 0
+  let sy = 0
+  let sw = vw
+  let sh = vh
+
+  if (useCenterCrop) {
+    const cropSize = Math.floor(Math.min(vw, vh) * 0.82)
+    sx = Math.floor((vw - cropSize) / 2)
+    sy = Math.floor((vh - cropSize) / 2)
+    sw = cropSize
+    sh = cropSize
   }
 
-  return { raw: trimmed, digits: null, submitValue: trimmed }
+  const maxDim = useCenterCrop ? 900 : 720
+  const scale = Math.min(1, maxDim / Math.max(sw, sh))
+  const width = Math.max(1, Math.floor(sw * scale))
+  const height = Math.max(1, Math.floor(sh * scale))
+
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
+
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, width, height)
+  const imageData = ctx.getImageData(0, 0, width, height)
+  const code = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: 'attemptBoth',
+  })
+  return code?.data || null
 }
 
 function requestFullscreenSafely() {
@@ -173,9 +240,12 @@ function QRScannerView({
 
     let lastScanTime = 0
     let isDetecting = false
+    let scanTick = 0
 
     const handleDecoded = (rawValue) => {
       if (!rawValue || hasScannedRef.current || isPausedRef.current || !isMountedRef.current) return
+      const payload = parseQRPayload(rawValue)
+      if (!payload.submitValue) return
       hasScannedRef.current = true
       isPausedRef.current = true
       try {
@@ -183,8 +253,9 @@ function QRScannerView({
       } catch {
         // Ignore vibration failures
       }
+      console.info('[QRScan] decoded:', { rawLength: payload.raw.length, isSixDigit: Boolean(payload.digits) })
       // Keep camera running behind the modal scrim; decoding stays paused until dismissed
-      onScanRef.current?.(parseQRPayload(rawValue))
+      onScanRef.current?.(payload)
     }
 
     const scanLoop = async (timestamp) => {
@@ -197,42 +268,40 @@ function QRScannerView({
         video &&
         video.readyState >= video.HAVE_ENOUGH_DATA &&
         video.videoWidth > 0 &&
-        timestamp - lastScanTime >= 160 &&
+        timestamp - lastScanTime >= 140 &&
         !isDetecting
       ) {
         lastScanTime = timestamp
         isDetecting = true
+        scanTick += 1
 
         try {
-          if (detector) {
-            const barcodes = await detector.detect(video)
-            if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
-              handleDecoded(barcodes[0].rawValue)
-            }
-          } else if (canvasRef.current) {
-            const canvas = canvasRef.current
-            const maxDim = 640
-            const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight))
-            const width = Math.max(1, Math.floor(video.videoWidth * scale))
-            const height = Math.max(1, Math.floor(video.videoHeight * scale))
-            if (canvas.width !== width) canvas.width = width
-            if (canvas.height !== height) canvas.height = height
+          let decoded = null
 
-            const ctx = canvas.getContext('2d', { willReadFrequently: true })
-            if (ctx) {
-              ctx.drawImage(video, 0, 0, width, height)
-              const imageData = ctx.getImageData(0, 0, width, height)
-              const code = jsQR(imageData.data, imageData.width, imageData.height, {
-                inversionAttempts: 'dontInvert',
-              })
-              if (code?.data) {
-                handleDecoded(code.data)
+          if (detector) {
+            try {
+              const barcodes = await detector.detect(video)
+              const match = pickCenteredBarcode(barcodes, video.videoWidth, video.videoHeight)
+              if (match?.rawValue) {
+                decoded = match.rawValue
               }
+            } catch {
+              // Native BarcodeDetector failed — permanently fall back to jsQR
+              detector = null
             }
           }
+
+          // Always use jsQR when BarcodeDetector is unavailable, or every other frame
+          // as a safety fallback for devices where hardware BarcodeDetector returns []
+          if (!decoded && canvasRef.current && (!detector || scanTick % 2 === 0)) {
+            decoded = decodeWithJsQR(video, canvasRef.current, scanTick % 4 !== 0)
+          }
+
+          if (decoded) {
+            handleDecoded(decoded)
+          }
         } catch {
-          // If native BarcodeDetector fails unexpectedly, fall back to jsQR on next frame
-          detector = null
+          // Ignore single-frame decode errors and keep scanning
         } finally {
           isDetecting = false
         }
@@ -266,11 +335,23 @@ function QRScannerView({
           return
         }
 
+        // Enable continuous autofocus where supported so dense QR codes stay sharp
+        const videoTrack = stream.getVideoTracks()[0]
+        if (videoTrack?.getCapabilities && videoTrack?.applyConstraints) {
+          try {
+            const caps = videoTrack.getCapabilities()
+            if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+              videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {})
+            }
+          } catch {
+            // Ignore unsupported constraints
+          }
+        }
+
         streamRef.current = stream
         const video = videoRef.current
         if (video) {
-          video.srcObject = stream
-          video.onloadedmetadata = () => {
+          const beginPlayback = () => {
             if (!isMountedRef.current) return
             video.play()
               .then(() => {
@@ -283,6 +364,13 @@ function QRScannerView({
                   setScannerError('Tap Retry to start camera preview.')
                 }
               })
+          }
+
+          video.srcObject = stream
+          if (video.readyState >= 1) {
+            beginPlayback()
+          } else {
+            video.addEventListener('loadedmetadata', beginPlayback, { once: true })
           }
         }
       } catch (err) {

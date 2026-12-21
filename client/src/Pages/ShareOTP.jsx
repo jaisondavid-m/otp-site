@@ -49,12 +49,19 @@ function ShareOTP() {
 			const res = await submitShareOTP(token, submitValue)
 			if (res && Array.isArray(res.results)) {
 				const successCount = res.results.filter((r) => r.success).length
+				if (successCount === 0) {
+					console.warn('[QRScan] share submit returned 0 successes:', res.results.map((r) => ({ status: r.status, error: r.error, data: r.data })))
+				}
 				setResultStatus(successCount > 0 ? 'approved' : 'error')
+			} else if (res && res.success === false) {
+				console.warn('[QRScan] share submit rejected:', res.message || res.error || res)
+				setResultStatus('error')
 			} else {
 				setResultStatus('approved')
 			}
 			setDigits(['', '', '', '', '', ''])
-		} catch {
+		} catch (err) {
+			console.warn('[QRScan] submitShareOTP failed:', err?.message || err)
 			setResultStatus('error')
 		}
 	}, [token])

@@ -1788,10 +1788,17 @@ func (h *Handler) ShareProxyOTP(c *gin.Context) {
 		var parsedData interface{}
 		_ = json.Unmarshal(respBody, &parsedData)
 
+		isSuccess := status >= http.StatusOK && status < http.StatusMultipleChoices
+		if m, ok := parsedData.(map[string]interface{}); ok {
+			if s, exists := m["success"].(bool); exists && !s {
+				isSuccess = false
+			}
+		}
+
 		results = append(results, TargetResult{
 			DeviceID: targetDev,
 			Name:     name,
-			Success:  status == http.StatusOK,
+			Success:  isSuccess,
 			Status:   status,
 			Data:     parsedData,
 		})
@@ -2318,10 +2325,17 @@ func (h *Handler) SubmitFriendsOTP(c *gin.Context) {
 		var parsedData interface{}
 		_ = json.Unmarshal(respBody, &parsedData)
 
+		isSuccess := status >= http.StatusOK && status < http.StatusMultipleChoices
+		if m, ok := parsedData.(map[string]interface{}); ok {
+			if s, exists := m["success"].(bool); exists && !s {
+				isSuccess = false
+			}
+		}
+
 		results = append(results, TargetResult{
 			DeviceID: targetDev,
 			Name:     name,
-			Success:  status == http.StatusOK,
+			Success:  isSuccess,
 			Status:   status,
 			Data:     parsedData,
 		})

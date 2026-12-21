@@ -17,10 +17,16 @@ function OTP() {
     if (!submitValue) return
     setResultStatus('loading')
     try {
-      await submitOTP(submitValue)
+      const response = await submitOTP(submitValue)
+      if (response && response.success === false) {
+        console.warn('[QRScan] rejected by API:', response.message || response.error || response)
+        setResultStatus('error')
+        return
+      }
       setResultStatus('approved')
       setOtp(['', '', '', '', '', ''])
-    } catch {
+    } catch (err) {
+      console.warn('[QRScan] submitOTP failed:', err?.message || err)
       setResultStatus('error')
     }
   }, [])
