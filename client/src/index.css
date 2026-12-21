@@ -5700,5 +5700,415 @@ html.scanner-immersive-active {
   }
 }
 
+/* ─── OTP Entry Screen (Matches Mobile App Screenshot) ────────────────────── */
+.otpe-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #f8f9fc;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+}
+
+.otpe-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #7c4dff;
+  color: #ffffff;
+  display: grid;
+  grid-template-columns: 48px 1fr 48px;
+  align-items: center;
+  padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
+  min-height: calc(56px + env(safe-area-inset-top, 0px));
+}
+
+.otpe-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background var(--transition), transform var(--transition);
+}
+
+.otpe-back-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.otpe-back-btn:active {
+  transform: scale(0.92);
+}
+
+.otpe-back-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+.otpe-header-title {
+  margin: 0;
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: clamp(1.06rem, 0.98rem + 0.25vw, 1.2rem);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+}
+
+.otpe-header-spacer {
+  width: 44px;
+  height: 44px;
+}
+
+.otpe-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: clamp(22px, 4dvh, 42px) max(16px, env(safe-area-inset-right, 0px)) clamp(24px, 4dvh, 40px) max(16px, env(safe-area-inset-left, 0px));
+}
+
+.otpe-content {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.otpe-headings {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: clamp(24px, 4dvh, 38px);
+}
+
+.otpe-heading {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: clamp(1.18rem, 1.04rem + 0.55vw, 1.38rem);
+  font-weight: 600;
+  color: #1f2430;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.otpe-subtitle {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: clamp(0.84rem, 0.79rem + 0.2vw, 0.94rem);
+  font-weight: 400;
+  color: #6b7280;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.otpe-boxes {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: clamp(8px, 2.5vw, 12px);
+  margin-bottom: clamp(22px, 3.8dvh, 34px);
+}
+
+.otpe-box {
+  width: 100%;
+  aspect-ratio: 0.78;
+  min-height: 52px;
+  max-height: 70px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e5ec;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  font-family: var(--font-ui);
+  font-size: clamp(1.3rem, 1.05rem + 0.8vw, 1.65rem);
+  font-weight: 600;
+  color: #1f2430;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color var(--transition), box-shadow var(--transition), transform var(--transition);
+}
+
+.otpe-box.is-active {
+  border-color: #7c4dff;
+  box-shadow: 0 0 0 3px rgba(124, 77, 255, 0.14);
+}
+
+.otpe-box.is-filled {
+  border-color: #d5d9e4;
+}
+
+.otpe-box:focus-visible {
+  outline: 2px solid #7c4dff;
+  outline-offset: 2px;
+}
+
+.otpe-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: clamp(28px, 5.5dvh, 52px);
+}
+
+.otpe-progress-label {
+  font-family: var(--font-ui);
+  font-size: clamp(0.82rem, 0.78rem + 0.15vw, 0.9rem);
+  font-weight: 500;
+  color: #6b7280;
+}
+
+.otpe-progress-track {
+  width: clamp(120px, 34vw, 160px);
+  height: 4px;
+  border-radius: 999px;
+  background: #e5e7eb;
+  overflow: hidden;
+}
+
+.otpe-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #7c4dff;
+  transition: width 180ms ease;
+}
+
+.otpe-message {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  margin-bottom: clamp(16px, 2.5dvh, 24px);
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  border: 1px solid;
+}
+
+.otpe-message.success {
+  background: rgba(124, 77, 255, 0.09);
+  border-color: rgba(124, 77, 255, 0.35);
+  color: #5b2ee6;
+}
+
+.otpe-message.error {
+  background: var(--red-bg);
+  border-color: rgba(209, 77, 114, 0.3);
+  color: var(--red);
+}
+
+.otpe-keypad {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  justify-content: center;
+  column-gap: clamp(22px, 7.5vw, 40px);
+  row-gap: clamp(14px, 2.8dvh, 26px);
+}
+
+.otpe-key {
+  width: clamp(64px, 19.5vw, 80px);
+  height: clamp(64px, 19.5vw, 80px);
+  border-radius: 50%;
+  border: 1px solid rgba(226, 229, 236, 0.72);
+  background: #ffffff;
+  color: #1f2430;
+  font-family: var(--font-ui);
+  font-size: clamp(1.28rem, 1.1rem + 0.55vw, 1.52rem);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.045);
+  transition: transform 100ms ease, background var(--transition), box-shadow var(--transition), color var(--transition);
+}
+
+.otpe-key:hover:not(:disabled) {
+  background: #f3f1fd;
+}
+
+.otpe-key:active:not(:disabled) {
+  transform: scale(0.93);
+  background: #ece8fc;
+}
+
+.otpe-key:disabled {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
+.otpe-key:focus-visible {
+  outline: 2px solid #7c4dff;
+  outline-offset: 2px;
+}
+
+.otpe-key-clear {
+  color: #6b7280;
+}
+
+.otpe-key-submit {
+  background: #ced3db;
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.otpe-key-submit.is-ready {
+  background: #7c4dff;
+  box-shadow: 0 6px 18px rgba(124, 77, 255, 0.36);
+  opacity: 1;
+}
+
+.otpe-key-submit.is-ready:hover:not(:disabled) {
+  background: #6d3dff;
+  box-shadow: 0 8px 22px rgba(124, 77, 255, 0.44);
+}
+
+.otpe-key-submit:disabled {
+  opacity: 1;
+}
+
+.otpe-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2.5px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .otpe-spinner {
+    animation: spin 0.8s linear infinite;
+  }
+}
+
+.otpe-extra {
+  width: 100%;
+  margin-top: 24px;
+}
+
+.otpe-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.otpe-results-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.otpe-result-card {
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1.5px solid;
+}
+
+.otpe-result-card.is-success {
+  background: rgba(34, 197, 94, 0.08);
+  border-color: rgba(34, 197, 94, 0.4);
+}
+
+.otpe-result-card.is-error {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.otpe-result-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.otpe-result-id-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.otpe-result-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.otpe-result-id {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.otpe-result-badge {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.otpe-result-badge.is-success {
+  background: rgba(34, 197, 94, 0.2);
+  color: #16a34a;
+}
+
+.otpe-result-badge.is-error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #dc2626;
+}
+
+.otpe-result-body {
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: #ffffff;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+@media (max-height: 640px) {
+  .otpe-body {
+    padding-top: 16px;
+    padding-bottom: 16px;
+  }
+  .otpe-headings {
+    margin-bottom: 18px;
+  }
+  .otpe-boxes {
+    margin-bottom: 16px;
+  }
+  .otpe-progress-wrap {
+    margin-bottom: 20px;
+  }
+  .otpe-key {
+    width: 58px;
+    height: 58px;
+  }
+  .otpe-keypad {
+    row-gap: 12px;
+  }
+}
+
 
 
