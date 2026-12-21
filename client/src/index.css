@@ -5701,6 +5701,11 @@ html.scanner-immersive-active {
 }
 
 /* ─── OTP Entry Screen (Matches Mobile App Screenshot) ────────────────────── */
+html.otpe-immersive-active {
+  background: #f8f9fc;
+  overscroll-behavior-y: contain;
+}
+
 .otpe-screen {
   min-height: 100vh;
   min-height: 100dvh;
@@ -5708,6 +5713,15 @@ html.scanner-immersive-active {
   display: flex;
   flex-direction: column;
   padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+  touch-action: pan-y;
+}
+
+/* Give mobile browsers vertical scroll slack so swiping collapses the top URL bar */
+@media (pointer: coarse), (max-width: 900px) {
+  .otpe-screen {
+    min-height: calc(100vh + 160px);
+    min-height: calc(100lvh + 160px);
+  }
 }
 
 .otpe-header {

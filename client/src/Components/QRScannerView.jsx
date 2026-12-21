@@ -43,13 +43,17 @@ function parseQRPayload(raw) {
   return { raw: trimmed, digits: null, submitValue: trimmed }
 }
 
-function exitFullscreenSafely() {
+function requestFullscreenSafely() {
+  if (typeof document === 'undefined') return
+  const el = document.documentElement
+  if (!document.fullscreenEnabled || !el.requestFullscreen || document.fullscreenElement) return
   try {
-    if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {})
+    const promise = el.requestFullscreen({ navigationUI: 'hide' })
+    if (promise && typeof promise.catch === 'function') {
+      promise.catch(() => {})
     }
   } catch {
-    // Ignore fullscreen exit errors
+    // Ignore fullscreen request errors on unsupported browsers
   }
 }
 
@@ -165,7 +169,6 @@ function QRScannerView({
         // Ignore vibration failures
       }
       stopCamera()
-      exitFullscreenSafely()
       onScanRef.current?.(parseQRPayload(rawValue))
     }
 
@@ -296,7 +299,9 @@ function QRScannerView({
 
   const handleSwitchToOTP = () => {
     stopCamera()
-    exitFullscreenSafely()
+    if (!userExitedFullscreenRef.current) {
+      requestFullscreenSafely()
+    }
     onSwitchToOTP?.()
   }
 

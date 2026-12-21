@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 
 function OTPEntryView({
   title = 'OTP Entry',
@@ -16,22 +16,57 @@ function OTPEntryView({
     const firstEmpty = digits.findIndex((d) => !d)
     return firstEmpty === -1 ? 5 : firstEmpty
   })
+  const enteredFullscreenRef = useRef(false)
+  const userExitedFullscreenRef = useRef(false)
 
   const enteredCount = digits.filter(Boolean).length
   const isComplete = enteredCount === 6
   const progressPercent = (enteredCount / 6) * 100
 
-  // Match browser top bar color to the purple header while OTP Entry is visible
+  const requestFullscreen = useCallback(() => {
+    if (typeof document === 'undefined' || userExitedFullscreenRef.current) return
+    const el = document.documentElement
+    if (!document.fullscreenEnabled || !el.requestFullscreen || document.fullscreenElement) return
+    try {
+      const promise = el.requestFullscreen({ navigationUI: 'hide' })
+      if (promise && typeof promise.then === 'function') {
+        promise
+          .then(() => {
+            enteredFullscreenRef.current = true
+          })
+          .catch(() => {})
+      }
+    } catch {
+      // Ignore fullscreen request errors on unsupported browsers
+    }
+  }, [])
+
+  // Match browser top bar color, allow scroll-to-collapse, and track fullscreen state
   useEffect(() => {
+    const root = document.documentElement
+    root.classList.add('otpe-immersive-active')
+
     const themeMeta = document.querySelector('meta[name="theme-color"]')
     const previousTheme = themeMeta?.getAttribute('content') || ''
     if (themeMeta) {
       themeMeta.setAttribute('content', '#7c4dff')
     }
+
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && enteredFullscreenRef.current) {
+        enteredFullscreenRef.current = false
+        userExitedFullscreenRef.current = true
+      }
+    }
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+
     return () => {
+      root.classList.remove('otpe-immersive-active')
       if (themeMeta) {
         themeMeta.setAttribute('content', previousTheme || '#f5f4fa')
       }
+      document.removeEventListener('fullscreenchange', handleFullscreenChange)
+      window.scrollTo(0, 0)
     }
   }, [])
 
@@ -118,13 +153,23 @@ function OTPEntryView({
     onSubmit?.()
   }
 
+  const handleBackPress = () => {
+    requestFullscreen()
+    onBack?.()
+  }
+
   return (
-    <div className="otpe-screen" role="main" aria-label={title}>
+    <div
+      className="otpe-screen"
+      role="main"
+      aria-label={title}
+      onClick={requestFullscreen}
+    >
       <header className="otpe-header">
         <button
           type="button"
           className="otpe-back-btn"
-          onClick={onBack}
+          onClick={handleBackPress}
           aria-label="Back to QR scanner"
         >
           <svg

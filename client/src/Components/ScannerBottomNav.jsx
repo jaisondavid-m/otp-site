@@ -5,6 +5,13 @@ function ScannerBottomNav({ onScanClick, isScannerActive = false, allowNavigatio
 
   const handleNav = (path) => {
     if (!allowNavigation) return
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {})
+      }
+    } catch {
+      // Ignore fullscreen exit errors
+    }
     navigate(path)
   }
 
