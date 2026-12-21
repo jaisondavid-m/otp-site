@@ -7,30 +7,39 @@ function OTP() {
   const [mode, setMode] = useState('scanner') // 'scanner' | 'otp'
   const [otp, setOtp] = useState(['', '', '', '', '', ''])
   const [loading, setLoading] = useState(false)
-  const [resultStatus, setResultStatus] = useState(null) // null | 'loading' | 'approved' | 'error'
+  const [resultStatus, setResultStatus] = useState(null) // QR scanner modal only: null | 'loading' | 'approved' | 'error'
+  const [otpMessage, setOtpMessage] = useState(null) // Manual OTP inline feedback: { type, text }
 
   const otpString = otp.join('')
 
-  const executeSubmit = useCallback(async (value) => {
-    if (!value) return
-    setLoading(true)
+  // QR scan: keep user on scanner page and show result modal
+  const handleQRScan = useCallback(async ({ submitValue }) => {
+    if (!submitValue) return
     setResultStatus('loading')
     try {
-      await submitOTP(value)
+      await submitOTP(submitValue)
       setResultStatus('approved')
       setOtp(['', '', '', '', '', ''])
     } catch {
       setResultStatus('error')
-    } finally {
-      setLoading(false)
     }
   }, [])
 
-  // Keep user on the QR scanner page and display the result modal right on top of it
-  const handleQRScan = useCallback(({ submitValue }) => {
-    if (!submitValue) return
-    executeSubmit(submitValue)
-  }, [executeSubmit])
+  // Manual OTP entry: show inline feedback only (no modal)
+  const handleSubmit = useCallback(async () => {
+    if (otpString.length < 6) return
+    setLoading(true)
+    setOtpMessage(null)
+    try {
+      const response = await submitOTP(otpString)
+      setOtpMessage({ type: 'success', text: response.message || 'OTP verified successfully.' })
+      setOtp(['', '', '', '', '', ''])
+    } catch (err) {
+      setOtpMessage({ type: 'error', text: err.message || 'Verification failed.' })
+    } finally {
+      setLoading(false)
+    }
+  }, [otpString])
 
   const handleDismissResult = useCallback(() => {
     setResultStatus(null)
@@ -38,18 +47,15 @@ function OTP() {
 
   const handleSwitchToOTP = useCallback(() => {
     setResultStatus(null)
+    setOtpMessage(null)
     setMode('otp')
   }, [])
 
   const handleOpenScanner = useCallback(() => {
     setResultStatus(null)
+    setOtpMessage(null)
     setMode('scanner')
   }, [])
-
-  const handleSubmit = useCallback(() => {
-    if (otpString.length < 6) return
-    executeSubmit(otpString)
-  }, [otpString, executeSubmit])
 
   if (mode === 'scanner') {
     return (
@@ -73,8 +79,7 @@ function OTP() {
       onSubmit={handleSubmit}
       onBack={handleOpenScanner}
       loading={loading}
-      resultStatus={resultStatus}
-      onDismissResult={handleDismissResult}
+      message={otpMessage}
     />
   )
 }

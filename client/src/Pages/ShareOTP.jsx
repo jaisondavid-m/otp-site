@@ -14,7 +14,8 @@ function ShareOTP() {
 
 	const [digits, setDigits] = useState(['', '', '', '', '', ''])
 	const [submitting, setSubmitting] = useState(false)
-	const [resultStatus, setResultStatus] = useState(null) // null | 'loading' | 'approved' | 'error'
+	const [resultStatus, setResultStatus] = useState(null) // QR scanner modal only: null | 'loading' | 'approved' | 'error'
+	const [otpMessage, setOtpMessage] = useState(null)     // Manual OTP inline feedback: { type, text }
 
 	const hasSession = useMemo(() => Boolean(localStorage.getItem('session_token')), [])
 
@@ -40,12 +41,12 @@ function ShareOTP() {
 		return () => { active = false }
 	}, [token])
 
-	const executeSubmit = useCallback(async (otpValue) => {
-		if (!otpValue) return
-		setSubmitting(true)
+	// QR scan: keep user on scanner page and show result modal
+	const handleQRScan = useCallback(async ({ submitValue }) => {
+		if (!submitValue) return
 		setResultStatus('loading')
 		try {
-			const res = await submitShareOTP(token, otpValue)
+			const res = await submitShareOTP(token, submitValue)
 			if (res && Array.isArray(res.results)) {
 				const successCount = res.results.filter((r) => r.success).length
 				setResultStatus(successCount > 0 ? 'approved' : 'error')
@@ -55,16 +56,33 @@ function ShareOTP() {
 			setDigits(['', '', '', '', '', ''])
 		} catch {
 			setResultStatus('error')
-		} finally {
-			setSubmitting(false)
 		}
 	}, [token])
 
-	// Keep user on the QR scanner page and display the result modal right on top of it
-	const handleQRScan = useCallback(({ submitValue }) => {
-		if (!submitValue) return
-		executeSubmit(submitValue)
-	}, [executeSubmit])
+	// Manual OTP entry: show inline feedback only (no modal, no names/time left)
+	const handleSubmit = useCallback(async () => {
+		const otp = digits.join('')
+		if (otp.length < 6) return
+		setSubmitting(true)
+		setOtpMessage(null)
+		try {
+			const res = await submitShareOTP(token, otp)
+			if (res && Array.isArray(res.results)) {
+				const successCount = res.results.filter((r) => r.success).length
+				setOtpMessage({
+					type: successCount > 0 ? 'success' : 'error',
+					text: successCount > 0 ? 'OTP submitted successfully.' : 'Failed to submit OTP.',
+				})
+			} else {
+				setOtpMessage({ type: 'success', text: 'OTP submitted successfully.' })
+			}
+			setDigits(['', '', '', '', '', ''])
+		} catch (err) {
+			setOtpMessage({ type: 'error', text: err.message || 'Failed to submit OTP.' })
+		} finally {
+			setSubmitting(false)
+		}
+	}, [digits, token])
 
 	const handleDismissResult = useCallback(() => {
 		setResultStatus(null)
@@ -72,19 +90,15 @@ function ShareOTP() {
 
 	const handleSwitchToOTP = useCallback(() => {
 		setResultStatus(null)
+		setOtpMessage(null)
 		setMode('otp')
 	}, [])
 
 	const handleOpenScanner = useCallback(() => {
 		setResultStatus(null)
+		setOtpMessage(null)
 		setMode('scanner')
 	}, [])
-
-	const handleSubmit = useCallback(() => {
-		const otp = digits.join('')
-		if (otp.length < 6) return
-		executeSubmit(otp)
-	}, [digits, executeSubmit])
 
 	// ── Loading ──
 	if (checking) {
@@ -152,8 +166,7 @@ function ShareOTP() {
 			onSubmit={handleSubmit}
 			onBack={handleOpenScanner}
 			loading={submitting}
-			resultStatus={resultStatus}
-			onDismissResult={handleDismissResult}
+			message={otpMessage}
 		/>
 	)
 }
